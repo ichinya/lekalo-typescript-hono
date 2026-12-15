@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ichinya/lekalo-typescript
-          ref: 3ab3f7c1619e83cc46cdb6328ddda83ea78a482c
+          ref: 63e8eefb4ad3425259d35e833367f4100d26ba83
           path: .ci/lekalo-typescript
           persist-credentials: false
       - uses: actions/setup-node@v7
