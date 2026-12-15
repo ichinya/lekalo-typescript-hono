@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: 175485a1b71bc61e18cfbd0ad72531e74ec52bad
       - name: Provision pinned external integration packages
         run: node scripts/external-tool.mjs --provision
       - name: Use physical temporary paths for synthetic project fixtures
@@ -91,10 +91,10 @@ jobs:
           node "$LEKALO_TYPESCRIPT_ROOT/scripts/regen-adapter-manifest.mjs"
       - name: Run the Hono framework-binding suites (issue #115)
         timeout-minutes: 15
-        run: node scripts/test-node-hono-bindings.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript-hono scripts/test-node-hono-bindings.mjs
       - name: Run the Hono read-only scan gate (issue #115)
         timeout-minutes: 10
-        run: node scripts/test-node-hono-readonly.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript-hono scripts/test-node-hono-readonly.mjs
       - name: Remove the CI-only AppArmor launcher prerequisite
         if: always() && runner.os == 'Linux'
         timeout-minutes: 1

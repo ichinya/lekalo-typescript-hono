@@ -86,7 +86,7 @@ function assertTerminalScan(response) {
   assert.equal(response.operation, "scan");
   if (response.status === "ok") return;
   assert.equal(response.status, "error");
-  assert.equal(response.error.code, "outcome-partial-uncertainty-present");
+  assert.equal(response.error.code, "outcome-partial-scan-uncertain-symbol");
   assert.equal(response.error.partial, true);
 }
 
