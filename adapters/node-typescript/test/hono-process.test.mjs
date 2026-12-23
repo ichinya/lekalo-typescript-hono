@@ -81,13 +81,42 @@ function inventory(root) {
   return map;
 }
 
-/** The wire refuses partial success; uncertainty is a terminal outcome. */
-function assertTerminalScan(response) {
+/**
+ * The static fixture is not fully representable by the legacy 0.3.2
+ * wire. The 1.3.3 companion reports uncertain symbols; the 1.3.9
+ * companion detects the 128-character detail bound earlier and reports
+ * its source location and count. Neither result may claim success.
+ * The pinned CI lanes each require their own reason; unpinned local
+ * invocations still require one of these two specific, evidenced errors.
+ */
+function assertTerminalScan(response, sequence) {
+  assert.equal(response.protocol, "lekalo.target/v1");
+  assert.equal(response.protocol_version, "0.3.2");
+  assert.equal(response.request_id, JSON.parse(scanRequest(sequence)).request_id);
   assert.equal(response.operation, "scan");
-  if (response.status === "ok") return;
   assert.equal(response.status, "error");
-  assert.equal(response.error.code, "outcome-partial-scan-uncertain-symbol");
+  assert.equal(response.error.class, "invalid");
   assert.equal(response.error.partial, true);
+  assert.equal(response.error.retryable, false);
+  assert.equal(Object.hasOwn(response, "result"), false);
+
+  const reason = response.error.code;
+  const expectedReason = process.env.LEKALO_HONO_EXPECTED_LEGACY_SCAN_REASON;
+  if (expectedReason !== undefined) assert.equal(reason, expectedReason);
+  const pathDigest = (path) => createHash("sha256").update(path).digest("hex");
+  switch (reason) {
+    case "outcome-partial-scan-uncertain-symbol":
+      assert.ok(response.error.detail.includes(`scan-uncertain-symbol:${pathDigest("src/app.ts")}:9.29.4`));
+      break;
+    case "outcome-partial-native-inventory-bound":
+      assert.deepEqual(response.error.detail, [
+        `native-inventory-bound:${pathDigest("types/zod-openapi.d.ts")}:3`,
+        "bound:130:128",
+      ]);
+      break;
+    default:
+      assert.fail(`unexpected terminal scan reason: ${reason}`);
+  }
 }
 
 // Read-only invariant: scan mutates nothing in the project.
@@ -104,7 +133,7 @@ test("the wire scan with an enabled policy completes and never mutates source", 
     );
     assert.equal(result.status, 0, `process failed: ${result.stderr?.slice(0, 400)}`);
     const response = JSON.parse(result.stdout);
-    assertTerminalScan(response);
+    assertTerminalScan(response, 1);
     // Read-only invariant: scan mutates nothing in the project.
     const after = inventory(project);
     assert.deepEqual([...after.entries()], [...before.entries()]);
@@ -119,9 +148,10 @@ test("the wire scan with an enabled policy completes and never mutates source", 
  * the scan itself is read-only — this invariant is asserted explicitly
  * above, and repeated here for the disabled path.
  */
-test("the disabled policy keeps the scan generic and complete", () => {
+test("the disabled policy also reports honest partial output without mutating source", () => {
   const { root, project } = materializeHonoFixture("process-off", "static");
   try {
+    const before = inventory(project);
     const result = spawnSync(
       process.execPath,
       [adapterPath,
@@ -131,7 +161,8 @@ test("the disabled policy keeps the scan generic and complete", () => {
     );
     assert.equal(result.status, 0);
     const response = JSON.parse(result.stdout);
-    assertTerminalScan(response);
+    assertTerminalScan(response, 2);
+    assert.deepEqual([...inventory(project).entries()], [...before.entries()]);
   } finally {
     dispose(root);
   }

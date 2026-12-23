@@ -115,6 +115,8 @@ jobs:
           node "$LEKALO_TYPESCRIPT_ROOT/scripts/regen-adapter-manifest.mjs"
       - name: Run the Hono framework-binding suites (issue #115)
         timeout-minutes: 15
+        env:
+          LEKALO_HONO_EXPECTED_LEGACY_SCAN_REASON: ${{ matrix.host.version == '1.3.3' && 'outcome-partial-scan-uncertain-symbol' || 'outcome-partial-native-inventory-bound' }}
         run: node scripts/external-tool.mjs lekalo-typescript-hono scripts/test-node-hono-bindings.mjs
       - name: Run the Hono read-only scan gate (issue #115)
         timeout-minutes: 10

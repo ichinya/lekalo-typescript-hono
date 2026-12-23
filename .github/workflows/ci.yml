@@ -35,6 +35,8 @@ jobs:
           ln -s "$GITHUB_WORKSPACE" "$deps/typescript-hono"
           node "$adapter/build.mjs"
       - run: node --test --test-concurrency=1 adapters/node-typescript/test/hono-*.test.mjs
+        env:
+          LEKALO_HONO_EXPECTED_LEGACY_SCAN_REASON: outcome-partial-scan-uncertain-symbol
   contracts:
     runs-on: ubuntu-latest
     steps:
