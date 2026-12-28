@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -81,61 +81,57 @@ function inventory(root) {
   return map;
 }
 
-/** The wire refuses partial success; uncertainty is a terminal outcome. */
-function assertTerminalScan(response) {
+function scan(project, policy, sequence) {
+  const before = inventory(project);
+  const result = spawnSync(
+    process.execPath,
+    [adapterPath,
+      "--lekalo-project-profile-json", PROFILE,
+      "--lekalo-framework-policy-json", policy],
+    { input: scanRequest(sequence), encoding: "utf8", timeout: 120000, cwd: project },
+  );
+  assert.equal(result.status, 0, `process failed: ${result.stderr?.slice(0, 400)}`);
+  assert.deepEqual(inventory(project), before);
+  const response = JSON.parse(result.stdout);
   assert.equal(response.operation, "scan");
-  if (response.status === "ok") return;
-  assert.equal(response.status, "error");
-  assert.equal(response.error.code, "outcome-partial-scan-uncertain-symbol");
-  assert.equal(response.error.partial, true);
+  return response;
 }
 
-// Read-only invariant: scan mutates nothing in the project.
-test("the wire scan with an enabled policy completes and never mutates source", () => {
-  const { root, project } = materializeHonoFixture("process", "static");
-  try {
-    const before = inventory(project);
-    const result = spawnSync(
-      process.execPath,
-      [adapterPath,
-        "--lekalo-project-profile-json", PROFILE,
-        "--lekalo-framework-policy-json", POLICY_ENABLED],
-      { input: scanRequest(1), encoding: "utf8", timeout: 120000, cwd: project },
-    );
-    assert.equal(result.status, 0, `process failed: ${result.stderr?.slice(0, 400)}`);
-    const response = JSON.parse(result.stdout);
-    assertTerminalScan(response);
-    // Read-only invariant: scan mutates nothing in the project.
-    const after = inventory(project);
-    assert.deepEqual([...after.entries()], [...before.entries()]);
-    assert.equal(before.size, after.size);
-  } finally {
-    dispose(root);
-  }
-});
+for (const [mode, policy] of [["enabled", POLICY_ENABLED], ["disabled", POLICY_DISABLED]]) {
+  test(`the ${mode} policy completes a bounded read-only wire scan`, () => {
+    const { root, project } = materializeHonoFixture("process", "static");
+    try {
+      // Keep every symbol inside the 0.3.2 protocol's 128-character detail limit.
+      const small = join(root, "small");
+      mkdirSync(join(small, "src"), { recursive: true });
+      mkdirSync(join(small, "types"));
+      for (const name of ["tsconfig.json", "package.json"]) {
+        copyFileSync(join(project, name), join(small, name));
+      }
+      writeFileSync(join(small, "src", "app.ts"),
+        'import { Hono } from "hono";\nexport const app = new Hono();\napp.get("/health", () => "OK");\n');
+      writeFileSync(join(small, "types", "hono.d.ts"),
+        'export declare class Hono { get(path: string, handler: () => string): this; }\n');
+      assert.equal(scan(small, policy, 1).status, "ok");
+    } finally {
+      dispose(root);
+    }
+  });
 
-/**
- * The trusted launch inputs root the adapter and enable the provider;
- * the scan itself is read-only — this invariant is asserted explicitly
- * above, and repeated here for the disabled path.
- */
-test("the disabled policy keeps the scan generic and complete", () => {
-  const { root, project } = materializeHonoFixture("process-off", "static");
-  try {
-    const result = spawnSync(
-      process.execPath,
-      [adapterPath,
-        "--lekalo-project-profile-json", PROFILE,
-        "--lekalo-framework-policy-json", POLICY_DISABLED],
-      { input: scanRequest(2), encoding: "utf8", timeout: 120000, cwd: project },
-    );
-    assert.equal(result.status, 0);
-    const response = JSON.parse(result.stdout);
-    assertTerminalScan(response);
-  } finally {
-    dispose(root);
-  }
-});
+  test(`the ${mode} policy reports the full fixture's exact wire bound without changing source`, () => {
+    const { root, project } = materializeHonoFixture("process-bound", "static");
+    try {
+      const response = scan(project, policy, 2);
+      assert.equal(response.status, "error");
+      assert.equal(response.error.code, "outcome-partial-native-inventory-bound");
+      assert.equal(response.error.partial, true);
+      const path = createHash("sha256").update("types/zod-openapi.d.ts").digest("hex");
+      assert.deepEqual(response.error.detail, [`native-inventory-bound:${path}:3`, "bound:130:128"]);
+    } finally {
+      dispose(root);
+    }
+  });
+}
 
 test("malformed and tampered policies are launch refusals", () => {
   const { root, project } = materializeHonoFixture("process-bad", "static");

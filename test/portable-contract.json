@@ -1,5 +1,5 @@
 {
-  "runtime": "gh/ichinya/lekalo-typescript#63e8eefb4ad3425259d35e833367f4100d26ba83",
+  "runtime": "gh/ichinya/lekalo-typescript#71c304c766131e8ece3b186da61a5d520fec1a5a",
   "path": "app.ts",
   "valid": "import { Hono } from 'hono'; const app = new Hono(); app.get('/health', c => c.text('ok'));",
   "invalid": "import { Hono } from 'hono'; const app = new Hono();"
