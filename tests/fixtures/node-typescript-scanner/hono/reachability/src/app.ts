@@ -38,8 +38,17 @@ void wire;
 // straight-line at top level, so the body provably runs — complete.
 function setupCalled() {
   app.get("/called", provenHandler);
+  if (false) app.get("/never", provenHandler);
+  enabled && app.get("/maybe", provenHandler);
 }
 setupCalled();
+
+function setupAnd() { app.get("/and", provenHandler); }
+function setupOr() { app.get("/or", provenHandler); }
+function setupNullish() { app.get("/nullish", provenHandler); }
+false && setupAnd();
+true || setupOr();
+enabled ?? setupNullish();
 
 // Unreachable: preceded at the same block level by a return — unknown.
 export function bootstrap(): Hono {

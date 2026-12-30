@@ -150,6 +150,16 @@ test("reachability: conditional/deferred/unreachable registrations are never com
     assert.ok(called, "proven-called route present");
     assert.equal(called.status, "complete");
     assert.deepEqual(called.reasons, []);
+    for (const path of ["/never", "/maybe"]) {
+      const wrapped = byPath.get(`GET ${path}`);
+      assert.equal(wrapped.status, "incomplete");
+      assert.ok(wrapped.reasons.includes("conditional-registration"));
+    }
+    for (const path of ["/and", "/or", "/nullish"]) {
+      const wrapped = byPath.get(`GET ${path}`);
+      assert.equal(wrapped.status, "incomplete");
+      assert.ok(wrapped.reasons.includes("deferred-registration"));
+    }
     // Unreachable: after a top-level return — unknown, never complete.
     const unreachable = byPath.get("GET /unreachable");
     assert.ok(unreachable, "unreachable route present");
