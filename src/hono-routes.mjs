@@ -236,6 +236,15 @@ function fluentChainOf(ctx, node, expression, sourceFile) {
   return null;
 }
 
+// The right operand may never execute. Use the same rule for a direct
+// registration and for the call that would make its wrapper reachable.
+function shortCircuits(ts, node) {
+  return node.kind === ts.SyntaxKind.BinaryExpression && [
+    ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken,
+    ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken,
+  ].includes(node.operatorToken?.kind);
+}
+
 /**
  * Reachability classification of one registration site (issue #115
  * fix round): only module top-level straight-line code — or code in a
@@ -258,20 +267,18 @@ function fluentChainOf(ctx, node, expression, sourceFile) {
 function reachabilityOf(ctx, node, sourceFile) {
   const { ts } = ctx;
   let conditional = false;
+  let child = node;
   let current = node.parent;
   for (let depth = 0; current && current !== sourceFile && depth < 512; depth += 1) {
     if (DEFERRING_KINDS.includes(ts.SyntaxKind[current.kind])) {
       if (unreachableSiblingBefore(ctx, node, sourceFile)) return "unreachable";
+      if (conditional) return "conditional";
       return functionIsProvenCalled(ctx, current, sourceFile) ? "called" : "deferred";
     }
     const kindName = ts.SyntaxKind[current.kind];
     if (CONDITIONAL_KINDS.includes(kindName)) conditional = true;
-    if (kindName === "BinaryExpression"
-      && (current.operatorToken?.kind === ts.SyntaxKind.AmpersandAmpersandToken
-        || current.operatorToken?.kind === ts.SyntaxKind.BarBarToken
-        || current.operatorToken?.kind === ts.SyntaxKind.QuestionQuestionToken)) {
-      conditional = true;
-    }
+    if (shortCircuits(ts, current) && current.right === child) conditional = true;
+    child = current;
     current = current.parent;
   }
   if (unreachableSiblingBefore(ctx, node, sourceFile)) return "unreachable";
@@ -355,6 +362,10 @@ function topLevelStraightLineCallsOf(ctx, sourceFile) {
   const visit = (node) => {
     const kindName = ts.SyntaxKind[node.kind];
     if (DEFERRING_KINDS.includes(kindName) || CONDITIONAL_KINDS.includes(kindName)) return;
+    if (shortCircuits(ts, node)) {
+      visit(node.left);
+      return;
+    }
     if (node.kind === ts.SyntaxKind.CallExpression && node.expression?.kind === ts.SyntaxKind.Identifier) {
       record(node.expression.text, node.getStart(sourceFile));
       for (const argument of node.arguments ?? []) visit(argument);
@@ -362,7 +373,10 @@ function topLevelStraightLineCallsOf(ctx, sourceFile) {
     }
     ts.forEachChild(node, visit);
   };
-  for (const statement of sourceFile.statements ?? []) visit(statement);
+  for (const statement of sourceFile.statements ?? []) {
+    if (statement.kind === ts.SyntaxKind.ThrowStatement || statement.kind === ts.SyntaxKind.ReturnStatement) break;
+    visit(statement);
+  }
   cached.set(sourceFile, callsByName);
   return callsByName;
 }
